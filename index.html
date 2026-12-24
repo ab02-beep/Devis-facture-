@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Devis et factures</title>
+<meta name="claude:search" content="Application pour créer des devis et des factures depuis un téléphone. On saisit son entreprise, le client et les prestations, et le total avec TVA est calculé. Les documents sont enregistrés sur l’appareil.">
+<style>
+:root{color-scheme:light;--bg:#e9eef0;--fg:#14252b;--card:#fff;--line:#c3d0d5;--act:#0b6b66}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f191d;--fg:#e8f0f2;--card:#19272d;--line:#38505a;--act:#2b9d94}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f191d;--fg:#e8f0f2;--card:#19272d;--line:#38505a;--act:#2b9d94}
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}
+body.login main>:not(#login),body:not(.login) #login,body.signup main>:not(#signup),body:not(.signup) #signup{display:none}
+#login,#signup{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;margin-top:24px}
+#signup input{margin-top:10px}
+#hello{background:var(--act);color:#fff;border-radius:16px;padding:16px;margin-bottom:12px;font-size:1.15rem;font-weight:700}
+h1{font-size:1.5rem}h2{font-size:1.1rem;margin:22px 0 6px}
+input,textarea,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;width:100%;margin-top:8px}
+input:focus,textarea:focus,select:focus,button:focus-visible{outline:2px solid var(--act)}
+button{cursor:pointer}.main{background:var(--act);border-color:var(--act);color:#fff;font-weight:700}
+.row{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:6px}.row input:first-child{grid-column:1/-1}
+#doc{background:#fff;color:#111;border:1px solid var(--line);padding:18px;margin-top:8px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#doc table{width:100%;border-collapse:collapse;white-space:normal;margin:14px 0}
+#doc td,#doc th{border-bottom:1px solid #ccc;padding:5px 3px;text-align:right}
+#doc td:first-child,#doc th:first-child{text-align:left}
+@media print{body{background:#fff}main>:not(#doc){display:none}#doc{border:0;padding:0}}
+</style>
+</head>
+<body class="login">
+<main>
+<form id="login">
+<h1>Devis et factures</h1>
+<input id="mail" type="email" placeholder="E-mail" aria-label="E-mail" autocomplete="email" required>
+<input id="pass" type="password" placeholder="Mot de passe (8 caractères minimum)" aria-label="Mot de passe" minlength="8" required>
+<button class="main" value="in">Se connecter</button>
+<button value="up">Créer mon compte</button>
+<p id="info" role="status">Chargement…</p>
+</form>
+<form id="signup">
+<h1>Inscrivez votre société</h1>
+<p>Une seule fois : vos informations seront ensuite ajoutées automatiquement.</p>
+<input id="p_nom" placeholder="Nom de la société" aria-label="Nom de la société" autocomplete="organization" required>
+<input id="p_adr" placeholder="Adresse" aria-label="Adresse" autocomplete="street-address" required>
+<input id="p_siret" placeholder="SIRET" aria-label="SIRET" inputmode="numeric" required>
+<input id="p_tel" type="tel" placeholder="Téléphone" aria-label="Téléphone">
+<input id="p_mail" type="email" placeholder="E-mail" aria-label="E-mail">
+<input id="p_ass" placeholder="Assurance professionnelle" aria-label="Assurance professionnelle">
+<button class="main">Créer mon profil</button>
+</form>
+<div id="hello"></div>
+<button id="edit">Modifier ma société</button>
+<button id="out">Se déconnecter</button>
+<h1>Devis et factures</h1>
+<select id="saved" aria-label="Documents enregistrés"></select>
+<select id="type" aria-label="Type"><option>Devis</option><option>Facture</option></select>
+<input id="num" placeholder="Numéro" aria-label="Numéro">
+<input id="date" type="date" aria-label="Date">
+<textarea id="me" hidden></textarea>
+<h2>Client</h2>
+<textarea id="client" rows="3" placeholder="Nom et adresse (et SIREN si professionnel)"></textarea>
+<h2>Prestations</h2>
+<div id="lines"></div>
+<button id="add">Ajouter une ligne</button>
+<h2>TVA et conditions</h2>
+<select id="vat" aria-label="TVA"><option value="20">TVA 20 %</option><option value="10">TVA 10 %</option><option value="5.5">TVA 5,5 %</option><option value="0">Sans TVA (franchise en base)</option></select>
+<textarea id="terms" rows="3" placeholder="Délai de paiement, pénalités de retard, validité du devis"></textarea>
+<button class="main" id="save">Enregistrer</button>
+<button id="toInvoice">Transformer en facture</button>
+<button id="new">Nouveau document</button>
+<p id="msg" role="status"></p>
+<h2>Aperçu</h2>
+<div id="doc"></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Votre projet Supabase
+const SUPABASE_URL='https://pyrotbjimvfcbqutfnce.supabase.co';
+const SUPABASE_KEY='sb_publishable_zi8xInSsZHbvbk-oYJE6ZA_1-r_vh6Z';
+const $=id=>document.getElementById(id);
+const fields=['type','num','date','me','client','vat','terms'];
+let docs=[],lines=[],current=null;
+let db,user;
+async function store(){const{error}=await db.from('comptes').upsert({user_id:user.id,profile,docs});return !error}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const eur=n=>n.toLocaleString('fr-FR',{style:'currency',currency:'EUR'});
+const val=s=>parseFloat(String(s).replace(',','.'))||0;
+const keys=['nom','adr','siret','tel','mail','ass'];
+let profile=null;
+function company(){const p=profile||{};return [p.nom,p.adr,p.siret&&'SIRET : '+p.siret,p.tel,p.mail,p.ass&&'Assurance : '+p.ass].filter(Boolean).join('\n')}
+function showHome(){document.body.classList.toggle('signup',!profile);$('hello').textContent=profile?'Bonjour, '+profile.nom:''}
+$('signup').onsubmit=async e=>{
+  e.preventDefault();profile={};keys.forEach(k=>profile[k]=$('p_'+k).value.trim());
+  $('me').value=company();preview();showHome();scrollTo(0,0);
+  if(!await store())$('msg').textContent='Profil non enregistré en ligne : réessayez avec « Modifier ma société ».';
+};
+$('edit').onclick=()=>{keys.forEach(k=>$('p_'+k).value=(profile||{})[k]||'');document.body.classList.add('signup');scrollTo(0,0)};
+function nextNum(type){
+  const p=(type==='Devis'?'D':'F')+'-'+new Date().getFullYear()+'-';
+  const n=Math.max(0,...docs.filter(d=>d.num.startsWith(p)).map(d=>+d.num.slice(p.length)||0));
+  return p+String(n+1).padStart(3,'0');
+}
+function preview(){
+  let ht=0;
+  const rows=lines.map(l=>{const t=Math.round(val(l.q)*val(l.p)*100)/100;ht+=t;return `<tr><td>${esc(l.d)}</td><td>${esc(l.q)}</td><td>${eur(val(l.p))}</td><td>${eur(t)}</td></tr>`}).join('');
+  const rate=+$('vat').value,tva=Math.round(ht*rate)/100;
+  const date=$('date').value.split('-').reverse().join('/');
+  $('doc').innerHTML=`<b>${esc($('type').value)} ${esc($('num').value)}</b>\nDate : ${date}\n\n${esc($('me').value)}\n\n<b>Client</b>\n${esc($('client').value)}<table><tr><th>Prestation</th><th>Qté</th><th>Prix HT</th><th>Total</th></tr>${rows}</table>Total HT : ${eur(ht)}\n${rate?`TVA ${String(rate).replace('.',',')} % : ${eur(tva)}`:'TVA non applicable, art. 293 B du CGI'}\n<b>Total à payer : ${eur(ht+tva)}</b>\n\n${esc($('terms').value)}${$('type').value==='Devis'?'\n\nBon pour accord, date et signature :\n\n\n':''}`;
+}
+function drawLines(){
+  $('lines').innerHTML='';
+  lines.forEach((l,i)=>{
+    const r=document.createElement('div');r.className='row';
+    [['d','Description','text'],['q','Qté','decimal'],['p','Prix HT','decimal']].forEach(([k,label,mode])=>{
+      const e=document.createElement('input');e.value=l[k];e.placeholder=label;e.setAttribute('aria-label',label);e.inputMode=mode;
+      e.oninput=()=>{l[k]=e.value;preview()};r.append(e);
+    });
+    const x=document.createElement('button');x.textContent='✕';x.setAttribute('aria-label','Supprimer la ligne');
+    x.onclick=()=>{lines.splice(i,1);drawLines();preview()};r.append(x);$('lines').append(r);
+  });
+}
+function list(){
+  $('saved').innerHTML='<option value="">Mes documents enregistrés</option>'+docs.map((d,i)=>`<option value="${i}">${esc(d.num)} ${esc(d.client.split('\n')[0])}</option>`).join('');
+}
+function load(d){fields.forEach(f=>$(f).value=d[f]);lines=d.lines.map(l=>({...l}));drawLines();preview()}
+function fresh(){
+  current=null;const last=docs[docs.length-1]||{};
+  load({type:'Devis',num:nextNum('Devis'),date:new Date().toLocaleDateString('sv'),me:company(),client:'',vat:last.vat||'20',terms:last.terms||'',lines:[{d:'',q:'1',p:''}]});
+  $('msg').textContent='';
+}
+async function save(){
+  const d={lines:lines.map(l=>({...l}))};fields.forEach(f=>d[f]=$(f).value);
+  if(docs.some((o,i)=>i!==current&&o.num===d.num)){$('msg').textContent='Ce numéro existe déjà : changez-le.';return}
+  if(current===null)current=docs.push(d)-1;else docs[current]=d;
+  list();
+  $('msg').textContent='Enregistrement…';
+  $('msg').textContent=await store()?'Enregistré en ligne.':'Échec de l’enregistrement : vérifiez la connexion et réessayez.';
+}
+fields.forEach(f=>$(f).addEventListener('input',preview));
+$('type').addEventListener('change',()=>{current=null;$('num').value=nextNum($('type').value);preview()});
+$('add').onclick=()=>{lines.push({d:'',q:'1',p:''});drawLines();preview()};
+$('saved').onchange=e=>{if(e.target.value!==''){current=+e.target.value;load(docs[current])}};
+$('toInvoice').onclick=()=>{current=null;$('type').value='Facture';$('num').value=nextNum('Facture');preview();$('msg').textContent='Facture prête : vérifiez puis enregistrez.'};
+$('save').onclick=save;$('new').onclick=fresh;
+async function open_(u){
+  user=u;
+  const{data,error}=await db.from('comptes').select('profile,docs').maybeSingle();
+  if(error){$('info').textContent='Impossible de charger vos données. Rechargez la page.';return}
+  profile=data?data.profile:null;docs=data?data.docs:[];
+  document.body.classList.remove('login');list();fresh();showHome();
+}
+$('login').onsubmit=async e=>{
+  e.preventDefault();
+  const up=e.submitter&&e.submitter.value==='up',c={email:$('mail').value,password:$('pass').value};
+  $('info').textContent='Patientez…';
+  if(up)c.options={emailRedirectTo:location.href.split('#')[0]};
+  const{data,error}=up?await db.auth.signUp(c):await db.auth.signInWithPassword(c);
+  if(error)$('info').textContent='Échec : '+error.message;
+  else if(!data.session)$('info').textContent='Ouvrez l’e-mail de confirmation, puis connectez-vous.';
+  else open_(data.user);
+};
+$('out').onclick=async()=>{await db.auth.signOut();location.reload()};
+(async()=>{
+  if(SUPABASE_URL.includes('VOTRE')||!window.supabase){$('info').textContent='Configuration Supabase manquante.';return}
+  db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  const{data}=await db.auth.getSession();
+  $('info').textContent='';
+  if(data.session)open_(data.session.user);
+})();
+</script>
+</body>
+</html>
